@@ -1,0 +1,4 @@
+Note for running binary
+
+1. run "host" with "./host"
+   if you run "host" without "./", another "host" program is executed.
