@@ -33,7 +33,7 @@ void cleanup()
 }
 
 /* main routine */
-main(int argc, char *argv[])
+int main(int argc, char *argv[])
 {
   struct in_addr subnet; //subnet address
   int subnet_mask; //subnet mask
@@ -98,14 +98,16 @@ main(int argc, char *argv[])
 	  struct hostent *   cent;
 
 	  /* disconnect from client */
+	  bzero(&caddr, sizeof(caddr));
 	  caddrlen = sizeof(caddr);
 	  if (getpeername(frsock, (struct sockaddr *) &caddr, &caddrlen) == -1) {
-	    perror("getpeername");
+	    cent = NULL;
+	  } else {
+	    cent = gethostbyaddr((char *) &caddr.sin_addr,
+				 sizeof(caddr.sin_addr), AF_INET);
 	  }
-	  cent = gethostbyaddr((char *) &caddr.sin_addr,
-			       sizeof(caddr.sin_addr), AF_INET);
 	  printf("admin: disconnect from '%s' at '%d'\n",
-		 cent->h_name, frsock);
+		 cent ? cent->h_name : "unknown", frsock);
 
 	  /* no more watching this sock */
 	  close(frsock);
@@ -122,7 +124,6 @@ main(int argc, char *argv[])
 
 #ifdef _DEBUG
 	  printf("sent --> ");
-          pkt->len = ntohs(pkt->len); //convert network byte-order into host byte-order
 	  dumpethpkt(pkt);
 #endif
 

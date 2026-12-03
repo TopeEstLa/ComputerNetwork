@@ -22,6 +22,9 @@
 #define ITF_NAME_SIZE 20
 //size of interface name
 
+#define DV_INFINITY 16
+//unreachable hop count metric
+
 /* status of routing table entry */
 enum RTE_STATUS
 {
@@ -94,5 +97,15 @@ int dv_forward(IPPkt* ippkt); //forward the packet to the appropriate next hop r
 void dv_show_routing_table(); //show routing table
 
 void dv_show_forwarding_table(); //show forwarding table
+
+void dv_set_configint(int configint); //set DV advertisement interval
+
+int dv_advertise_routes(ushort cmd); //broadcast DV routing message on active interfaces
+
+int dv_handle_link_breakage(int broken_sock); //update tables and advertise link breakage when a hub goes down
+
+int dv_check_timeout(int timeout_sec); //expire routes learned from silent neighbor routers
+
+int dv_send_from_router(in_addr_t dst, ushort len, u_char type, char* dat); //send an application packet originated by the router
 
 #endif

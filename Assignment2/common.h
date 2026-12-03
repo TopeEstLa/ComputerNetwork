@@ -4,6 +4,9 @@
 #define COMMON_H
 
 #include <sys/types.h> //ushort
+#include <stdlib.h>
+#include <unistd.h>
+#include <string.h>
 
 /*--------------------------------------------------------------------*/
 #define MAXSTRING   1024
@@ -159,6 +162,73 @@ extern int hwaddrcmp(HwAddr adr1, HwAddr adr2);
 
 /* copy hard address from adr2 to adr1 */
 extern int hwaddrcpy(HwAddr adr1, HwAddr adr2);
+/*----------------------------------------------------------------*/
+
+/* local station MAC address */
+extern HwAddr g_myhwaddr;
+
+/* set station kind */
+extern void set_station_kind(int kind);
+
+/* set hub status to up */
+extern void set_hub_up(void);
+
+/* set hub status to down */
+extern void set_hub_down(void);
+
+/* get current hub status */
+extern int hub_status(void);
+
+/* register host address info */
+extern void set_host_addrinfo(HwAddr myhwaddr, in_addr_t myipaddr, int mynetmask, in_addr_t mygwaddr);
+
+/* register router address info */
+extern void set_router_addrinfo(HwAddr myhwaddr, in_addr_t *myipaddrs, int myipaddrs_num, int *mynetmasks);
+
+/* init mac address configuration table */
+extern int init_mac_table(char *macfile);
+
+/* init default gateway configuration table */
+extern int init_gw_table(char *gwfile);
+
+/* init IP address configuration table */
+extern int init_ip_table(char *ipfile);
+
+/* return IP address given name */
+extern int nametoipaddr(char *name, in_addr_t *addr);
+
+/* return subnet mask given name */
+extern int nametonetmask(char *name, int *mask);
+
+/* convert DNS name into IP addresses */
+extern int dns_name_to_ipaddr(char *dnsname, in_addr_t *ipaddr, int *ipaddr_num);
+
+/* get netmasks for IP addresses */
+extern int get_netmasks_for_addrs(in_addr_t *ipaddrs, int ipaddrs_num, int *netmasks);
+
+/* return default gateway IP address given name */
+extern int nametogwaddr(char *name, in_addr_t host_addr, int host_mask, in_addr_t *addr);
+
+/* return name given IP addr */
+extern int ipaddrtoname(in_addr_t addr, char *name);
+
+/* resolve IP address to MAC address */
+extern int arp_ipaddr_to_hwaddr(in_addr_t ipaddr, HwAddr hwaddr);
+
+/* send a message to IP stack */
+extern int sendmessage(int sd, in_addr_t myaddr, in_addr_t dst, ushort len, u_char type, char *dat);
+
+/* send an application message */
+extern int send_app_message(int sd, char *dst_name, ushort len, u_char type, char *dat);
+
+/* recv a message from IP stack */
+extern char *recvmessage(int sd, in_addr_t *src, int *len, u_char *type);
+
+/* start a LAN hub */
+extern int initlan(char *lan);
+
+/* connect station to a LAN hub */
+extern int hooktolan(char *lan);
 /*----------------------------------------------------------------*/
 
 #endif

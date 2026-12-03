@@ -431,6 +431,12 @@ int arp_ipaddr_to_hwaddr(in_addr_t ipaddr, HwAddr hwaddr)
   int result;
   struct in_addr addr;
 
+  if(ipaddr == IP_BCASTADDR)
+  {
+    hwaddrcpy(hwaddr, BCASTADDR);
+    return 1;
+  }
+
   addr.s_addr = ipaddr;
 
   result = ipaddrtoname(ipaddr, name);
@@ -553,8 +559,10 @@ int sendethpkt(int sd, EthPkt *ethpkt)
   ptr += sizeof(HwAddr);
 
   ethpkt_length = ethpkt->len; //use it later to copy the ethernet packet's payload into buf
-  ethpkt->len = htons(ethpkt->len); //convert host byte-order into network byte-order
-  memcpy(ptr, &(ethpkt->len), sizeof(ushort));
+  {
+    ushort net_len = htons(ethpkt->len);
+    memcpy(ptr, &net_len, sizeof(ushort));
+  }
   ptr += sizeof(ushort);
 
   memcpy(ptr, (char *) ethpkt->dat, ethpkt_length);
@@ -687,7 +695,7 @@ int send_app_message(int sd, char* dst_name, ushort len, u_char type, char* dat)
 
 
 /* recv a message from IP stack */
-char* recvmessage(int sd, in_addr_t* src, ushort* len, u_char* type)
+char* recvmessage(int sd, in_addr_t* src, int* len, u_char* type)
 {
   IPPkt* ippkt; //IP packet
   struct in_addr addr;
@@ -714,14 +722,16 @@ char* recvmessage(int sd, in_addr_t* src, ushort* len, u_char* type)
 
   if((ippkt->dst != IP_BCASTADDR) && (flag == 0))
   {
+    if(g_station_kind == STATION_ROUTER)
+    {
+      dv_forward(ippkt);
+      freeippkt(ippkt);
+      return NULL;
+    }
     addr.s_addr = ippkt->dst;
     printf("recvmessage(): a wrongly destined IP packet with dst %s is received\n", inet_ntoa(addr));
+    freeippkt(ippkt);
     return NULL;  
-  }
-  else if(flag == 0 && g_station_kind == STATION_ROUTER)
-  { /** FILL YOUR CODE: forward the data packet to next router or host according to the router's forwarding table */
-    dv_forward(ippkt);
-    return NULL;
   }
 
   *src = ippkt->src; //network byte-order
@@ -729,7 +739,7 @@ char* recvmessage(int sd, in_addr_t* src, ushort* len, u_char* type)
   *type = ippkt->type;
 
   /* allocate space to copy payload into */
-  dat = (char *) malloc(ippkt->len);
+  dat = (char *) malloc(ippkt->len + 1);
   if (!dat) {
     fprintf(stderr, "error : unable to malloc\n");
     return NULL;
@@ -834,8 +844,10 @@ int sendippkt(int sd, IPPkt *ippkt)
   ptr += sizeof(in_addr_t);
 
   ippkt_length = ippkt->len; //use it later to copy the IP packet's payload into buf
-  ippkt->len = htons(ippkt->len); //convert host byte-order into network byte-order
-  memcpy(ptr, &(ippkt->len), sizeof(ushort));
+  {
+    ushort net_len = htons(ippkt->len);
+    memcpy(ptr, &net_len, sizeof(ushort));
+  }
   ptr += sizeof(ushort);
 
   memcpy(ptr, &(ippkt->type), sizeof(u_char));

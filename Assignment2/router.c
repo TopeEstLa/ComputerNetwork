@@ -4,7 +4,11 @@
 #include <string.h>
 #include <strings.h>
 #include <netinet/in.h>
+#include <signal.h>
+#include <time.h>
+#include <errno.h>
 #include "common.h"
+#include "dist-vec.h"
 
 /* my DNS name */
 char myname[NAME_SIZE];
@@ -27,6 +31,26 @@ int myconfigint;
 int sds[ADDR_NUM];
 int sds_num;
 /*--------------------------------------------------------------------*/
+
+void router_cleanup(int sig)
+{
+  int i;
+  (void)sig;
+
+  if(myconfigint > 0)
+    dv_advertise_routes(DV_BREAKAGE);
+
+  for(i = 0; i < sds_num; i++)
+  {
+    if(sds[i] != -1)
+    {
+      close(sds[i]);
+      sds[i] = -1;
+    }
+  }
+
+  exit(0);
+}
 
 void print_menu()
 {
@@ -55,7 +79,7 @@ int processe_data(char* dat, int len, int type, in_addr_t src_addr)
     fflush(NULL);
   }
   else if(type == DATA_DV)
-  { /** FILL IN YOUR CODE */
+  {
     dv_update_routing_info(dat, len, src_addr);
   }
   
@@ -65,9 +89,11 @@ int processe_data(char* dat, int len, int type, in_addr_t src_addr)
 /* process the keyboard input */
 int processtext(char *text)
 {
-  char*  destname;
-  int type; //data type
-  int len; //data length
+  char* destname;
+  in_addr_t dst_addrs[ADDR_NUM];
+  int dst_num = 0;
+  int type;
+  int len;
 
   /* figure out the dest host */
   destname = text;
@@ -79,12 +105,17 @@ int processtext(char *text)
   *text = '\0';
   text++;
 
+  if (!dns_name_to_ipaddr(destname, dst_addrs, &dst_num)) {
+    fprintf(stderr, "error: unknown destination '%s'\n", destname);
+    return(0);
+  }
+
   /* prepare for IP packet header information */
   len = strlen(text);
   type = DATA_CHAT;
 
-  /* send user data to IP layer */
-  send_app_message(sds[0], destname, len, type, text);
+  /* send user data through router forwarding logic */
+  dv_send_from_router(dst_addrs[0], (ushort)len, (u_char)type, text);
 
   return(1);
 }
@@ -95,11 +126,16 @@ int processtext(char *text)
 /*--------------------------------------------------------------------*/
 int main(int argc, char *argv[])
 {
+  in_addr_t raw_ipaddrs[ADDR_NUM];
+  int raw_netmasks[ADDR_NUM];
+  int raw_num = 0;
   int ret_val;
-  int i;
+  int i, k;
+  int stdin_open = 1;
+  time_t last_adv;
 
   /* check usage */
-  if (argc != 4) {
+  if (argc < 4 || (argc - 3) > ADDR_NUM) {
     printf("usage : %s <my-name> <configint> <lan-name-1> [<lan-name-2> ... ]\n", argv[0]);
     exit(1);
   }
@@ -145,87 +181,182 @@ int main(int argc, char *argv[])
   }
 
   /* note my own IP addresses */
-  if(!dns_name_to_ipaddr(myname, myipaddrs, &myipaddrs_num))
+  if(!dns_name_to_ipaddr(myname, raw_ipaddrs, &raw_num))
   {
     printf("there is no entry for %s in DNS system\n", myname);
     exit(1);
   }
 
   /* note my own subnet masks */
-  ret_val = get_netmasks_for_addrs(myipaddrs, myipaddrs_num, mynetmasks);
+  ret_val = get_netmasks_for_addrs(raw_ipaddrs, raw_num, raw_netmasks);
 
-  if (ret_val != myipaddrs_num)
+  if (ret_val != raw_num)
   {
     fprintf(stderr, "error : unable to identify all my subnet masks\n");
     exit(1);
   }
+
+  /* align router IP addresses and netmasks with the attached LAN sockets */
+  myipaddrs_num = 0;
+  mynetmasks_num = 0;
+  for(i = 0; i < sds_num; i++)
+  {
+    in_addr_t lan_ip = 0;
+    int lan_mask = 0;
+    int matched = 0;
+
+    if(nametoipaddr(argv[3+i], &lan_ip) && nametonetmask(argv[3+i], &lan_mask))
+    {
+      for(k = 0; k < raw_num; k++)
+      {
+        if((raw_ipaddrs[k] & raw_netmasks[k]) == (lan_ip & lan_mask))
+        {
+          myipaddrs[i] = raw_ipaddrs[k];
+          mynetmasks[i] = raw_netmasks[k];
+          matched = 1;
+          break;
+        }
+      }
+    }
+
+    if(!matched)
+    {
+      if(i < raw_num)
+      {
+        myipaddrs[i] = raw_ipaddrs[i];
+        mynetmasks[i] = raw_netmasks[i];
+      }
+      else
+      {
+        fprintf(stderr, "error : no IP address configured on %s for '%s'\n", myname, argv[3+i]);
+        exit(1);
+      }
+    }
+
+    myipaddrs_num++;
+    mynetmasks_num++;
+  }
   
-  /* register my address information with g_myhwaddr and g_myipaddr for checking if the received packet is mine or not and for sending my packet to the specified destination */
+  /* register my address information with g_myhwaddr and g_myipaddr */
   set_router_addrinfo(myhwaddr, myipaddrs, myipaddrs_num, mynetmasks);
 
-  /* keep moving packets around */
-  while (1) { //while
-    fd_set readset;
+  /* initialize routing and forwarding tables */
+  dv_set_configint(myconfigint);
+  dv_init_tables(myipaddrs, mynetmasks, myipaddrs_num, sds);
 
-    /* watch stdin and socket */
+  signal(SIGPIPE, SIG_IGN);
+  signal(SIGINT, router_cleanup);
+  signal(SIGTERM, router_cleanup);
+
+  last_adv = time(NULL);
+  if(myconfigint > 0)
+    dv_advertise_routes(DV_ADVERTISE);
+
+  /* keep moving packets around */
+  while (1) {
+    fd_set readset;
+    struct timeval tv;
+    struct timeval *tv_ptr = NULL;
+    int max_sd = 0;
+    int sel_ret;
+
+    /* watch stdin and active sockets */
     FD_ZERO(&readset);
-    FD_SET(0,  &readset);
+    if(stdin_open)
+      FD_SET(0, &readset);
     
     for(i = 0; i < sds_num; i++)
     { 
       if(sds[i] != -1)
+      {
         FD_SET(sds[i], &readset);
+        if(sds[i] > max_sd)
+          max_sd = sds[i];
+      }
     }
 
-    if (select(sds[sds_num-1]+1, &readset, NULL, NULL, NULL) == -1) {
+    if(myconfigint > 0)
+    {
+      time_t now = time(NULL);
+      time_t elapsed = now - last_adv;
+      time_t rem = (elapsed >= myconfigint) ? 0 : (myconfigint - elapsed);
+      tv.tv_sec = (rem > 1) ? 1 : rem;
+      tv.tv_usec = 0;
+      tv_ptr = &tv;
+    }
+
+    sel_ret = select(max_sd + 1, &readset, NULL, NULL, tv_ptr);
+    if (sel_ret == -1) {
+      if (errno == EINTR)
+        continue;
       perror("select");
       exit(1);
     }
 
     /* any keyboard input? */
-    if (FD_ISSET(0, &readset)) {
+    if (stdin_open && FD_ISSET(0, &readset)) {
       char bufr[MAXSTRING];
-      int len; //data length
+      int len;
  
-      fgets(bufr, MAXSTRING, stdin); //the string returned by fgets() has '\n' and so we remove it.
-      len = strlen(bufr);
-      bufr[len-1] = '\0';
+      if (fgets(bufr, MAXSTRING, stdin) == NULL) {
+        stdin_open = 0;
+      } else {
+        len = strlen(bufr);
+        if (len > 0 && bufr[len-1] == '\n')
+          bufr[len-1] = '\0';
 
-      /** FILL IN YOUR CODE: show routing table and forwarding table */
-      if(strcasecmp(bufr, "show rt") == 0)
-        dv_show_routing_table();
-      else if(strcasecmp(bufr, "show ft") == 0)
-        dv_show_forwarding_table();
-      else if(strcasecmp(bufr, "help") == 0)
-	print_menu();
-      else
-        processtext(bufr);
+        if(bufr[0] != '\0')
+        {
+          if(strcasecmp(bufr, "show rt") == 0)
+            dv_show_routing_table();
+          else if(strcasecmp(bufr, "show ft") == 0)
+            dv_show_forwarding_table();
+          else if(strcasecmp(bufr, "help") == 0)
+            print_menu();
+          else
+            processtext(bufr);
+        }
+      }
     }
 
     /* something from the hub? */
-    for(i = 0; i < sds_num; i++) //for-1
+    for(i = 0; i < sds_num; i++)
     {
-      if (FD_ISSET(sds[i], &readset)) {//if-1
-        in_addr_t src_addr; //source IP address of the received packet
-        int len; //data length
-        char* dat = NULL; //payload of the received packet
-        u_char type; //data type = {DATA_DV, DATA_CHAT}
+      if (sds[i] != -1 && FD_ISSET(sds[i], &readset)) {
+        in_addr_t src_addr;
+        int len = 0;
+        char* dat = NULL;
+        u_char type = 0;
 
-        set_hub_up(); //set the hub related to socket sd to HUB_UP. After calling recvmessage(), if hub_status() returns HUB_DOWN, it means that the hub related to socket sd is down. So we need to close sd.      
+        set_hub_up();
 
         dat = (char*) recvmessage(sds[i], &src_addr, &len, &type);
-        /* NOTE: the compiler complains if there is no type casting like above */
 
         if (dat == NULL && (hub_status() == HUB_DOWN)) {
-          fprintf(stderr, "error: hub for '%s' is down\n", argv[2]);
+          int broken_sd = sds[i];
+          fprintf(stderr, "error: hub for '%s' is down\n", argv[3+i]);
           close(sds[i]);
           sds[i] = -1;
+          dv_handle_link_breakage(broken_sd);
         }
-        else if(dat != NULL)
+        else if(dat != NULL) {
           processe_data(dat, len, type, src_addr);
-      } //end of if-1
-    } //end of for-1
+          free(dat);
+        }
+      }
+    }
 
-  } //end of while
+    if(myconfigint > 0)
+    {
+      time_t now = time(NULL);
+      if((now - last_adv) >= myconfigint)
+      {
+        dv_advertise_routes(DV_ADVERTISE);
+        last_adv = now;
+      }
+      dv_check_timeout(myconfigint * 3);
+    }
+
+  }
 }
 /*--------------------------------------------------------------------*/

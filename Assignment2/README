@@ -1,44 +1,111 @@
-README 
+README - Assignment 2: IP Network Emulation (RIP / Distance-Vector Routing)
 
-* What is in this directory? 
+* What is in this directory?
 
   README           this file
-  host.c	   contains source code of host program
-  hub.c		   contains source code of hub program
-  router.c	   contains source code of router program
-  utils.c          utilities used by all the programs
-  common.h         common macros and function prototypes
-  dist-vec.h       header file for distance vector routing protocol
-  Makefile         make file to build executables
+  NOTE             note on running ./host instead of system host
+  host.c           source code of the host program (unmodified)
+  hub.c            source code of the hub program
+  router.c         source code of the router program
+  dist-vec.h       header file for the distance-vector routing protocol
+  dist-vec.c       implementation of the distance-vector routing protocol and IP forwarding
+  utils.c          shared socket, ARP/DNS, Ethernet, and IP utilities
+  common.h         common macros, packet structures, and function prototypes
+  Makefile         Makefile to build hub, host, and router
+  ip-addr.conf     IP address and subnet configuration (Figure 8/9 topology)
+  mac-addr.conf    MAC address configuration
+  gateway.conf     default gateway configuration for hosts
 
-  host             host executable in Linux
-  hub              hub executable in Linux
 
-  ip-addr.conf     configuration file for the IP address assignment for hubs, routers, and hosts
-  mac-addr.conf    configuration file for the MAC address assignment for routers and hosts
-  gateway.conf     configuration file for configuring default gateway at hosts
-  
+* How to compile
 
-* What do we have to do?
+  Run:
 
-  You need to design and implement the router program with router.c and dist-vec.h. 
-  You don't have to touch any other files related to host and hub programs. The template files provide
-  you with ARP, DNS functions as well as IP/Ethernet Packet Encapsulation and Decapsulation.
-  If you find some bug in host or hub program, let the TA know it.
+    % make clean && make
 
-* How to compile your programs? 
+  This builds the three executables: ./hub, ./host, and ./router.
 
-  The 'Makefile' is provided just for that purpose. To compile, run
 
-    % make
+* How to run and exit
 
-  It will create 'host' and 'hub'. 
+  Always invoke binaries with "./" from this directory (especially ./host):
 
-* How to run and test your programs? 
+    % ./hub <lan-name>
+    % ./router <my-name> <configint> <lan-name-1> [<lan-name-2> ...]
+    % ./host <my-name> <lan-name> <default-gateway>
 
-  The configuration files conform to the description for the project.
-  You can refer to the document for the commands for each program.
+  Interactive router commands:
+    show rt          display the routing table
+    show ft          display the forwarding table
+    hostname message send a chat message from the router to a host
+    help             print the command menu
 
-* How to exit from these programs? 
+  Press Ctrl-C to stop any hub, router, or host cleanly.
 
-  You can type Ctrl-C to kill any of the programs. 
+
+* Implementation Overview
+
+  1. Router initialization and event loop (router.c)
+     - Accepts one or more LAN arguments (argc >= 4) and attaches to each hub via hooktolan().
+     - Aligns each attached LAN socket with the corresponding router IP address and subnet mask
+       from ip-addr.conf before initializing the routing and forwarding tables.
+     - Uses select() with a timeout driven by configint (when configint > 0) to:
+       * Send an initial DV advertisement on startup and periodic advertisements every configint seconds.
+       * Check for silent/crashed neighbor routers and expire their routes after 3 * configint seconds.
+       * Detect hub/link failures (HUB_DOWN) immediately and trigger link breakage handling.
+     - Installs SIGINT/SIGTERM signal handlers (router_cleanup) to broadcast a DV_BREAKAGE message
+       before exiting so neighbor routers immediately invalidate routes through a deleted router.
+
+  2. Distance-Vector routing protocol and forwarding (dist-vec.h, dist-vec.c)
+     - Table management: dv_init_tables() allocates and initializes g_rt_table, g_fw_table,
+       g_net_table, and g_dv_table with directly connected subnets (hop = 1, next = 0.0.0.0, RTE_UP).
+     - Bellman-Ford updates: dv_update_dv_table() records per-(destination, neighbor) hop counts
+       capped at DV_INFINITY (16) while ignoring local subnets. dv_recompute_rt_table() computes
+       minimum-hop routes for all remote subnets, updates g_rt_table, and rebuilds g_fw_table with
+       active (RTE_UP, hop < 16) entries.
+     - Loop prevention and fast convergence: dv_advertise_routes() serializes DVMsg headers and
+       entries in network byte order and applies Split Horizon with Poisoned Reverse (advertising
+       hop = 16 back out the interface from which a route was learned). Triggered updates are sent
+       whenever g_rt_table changes.
+     - Link breakage handling: dv_handle_link_breakage() marks the failed interface and routes
+       learned over it as RTE_DOWN (hop = 16), recomputes alternate paths immediately, and broadcasts
+       DV_BREAKAGE followed by DV_ADVERTISE on remaining active interfaces.
+     - Packet forwarding: dv_forward() performs longest-prefix match on g_fw_table, resolves the
+       next-hop router MAC (or destination host MAC for directly connected subnets) via
+       arp_ipaddr_to_hwaddr(), encapsulates the IP packet in an Ethernet frame with the router's
+       MAC as source, and transmits it via sendethpkt().
+     - Table display: dv_show_routing_table() and dv_show_forwarding_table() print formatted tables
+       using inet_ntop().
+
+
+* Extra Functions Added
+
+  In dist-vec.h / dist-vec.c:
+    - dv_set_configint(int configint)          stores the router's DV interval
+    - dv_advertise_routes(ushort cmd)          broadcasts DV_ADVERTISE or DV_BREAKAGE on active links
+    - dv_handle_link_breakage(int broken_sock) updates tables and advertises breakage on HUB_DOWN
+    - dv_check_timeout(int timeout_sec)        expires routes from neighbors silent past timeout
+    - dv_send_from_router(...)                 sends router-originated chat messages via dv_forward()
+    - Static helpers: dv_rebuild_fw_table(), dv_recompute_rt_table(), dv_send_down_routes_breakage(),
+      is_own_ip(), is_local_subnet(), find_local_itf_for_neighbor(), touch_neighbor()
+
+  In router.c:
+    - router_cleanup(int sig)                  sends DV_BREAKAGE and closes sockets on SIGINT/SIGTERM
+
+
+* Compatibility and Template Bug Fixes (64-bit Linux / GCC 14)
+
+  The following minimal fixes were required to compile and run cleanly on 64-bit Linux (GCC 14 / glibc 2.41)
+  without modifying host.c or any .conf file:
+    - Makefile: removed obsolete -lnsl linker flag (absent in modern glibc).
+    - common.h: added standard headers (<stdlib.h>, <unistd.h>, <string.h>) and extern prototypes
+      for utils.c functions (preventing 64-bit pointer truncation on recvmessage()).
+    - hub.c: added explicit int return type to main(), guarded cent against NULL on client disconnect,
+      and removed redundant ntohs(pkt->len) in debug output.
+    - utils.c:
+      * Added IP_BCASTADDR -> BCASTADDR handling in arp_ipaddr_to_hwaddr() for DATA_DV broadcasts.
+      * Avoided mutating pkt->len in place inside sendethpkt() and sendippkt() so multi-port hub
+        broadcasts (e.g., 3 stations on lan1) do not corrupt frame lengths.
+      * Changed recvmessage() len parameter from ushort* to int* (matching host.c and router.c),
+        allocated ippkt->len + 1 bytes for null termination, and fixed the router forwarding branch
+        so non-local unicast packets call dv_forward() while broadcast DATA_DV packets are delivered.
