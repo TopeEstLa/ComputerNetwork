@@ -69,7 +69,7 @@ Example multiple-router test:
 ./host atto lan2 router2
 ```
 
-Commands (may change depending the program):
+Commands (may change depending on the program):
 
 - `show rt`: display the routing table
 - `show ft`: display the forwarding table
