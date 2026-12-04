@@ -27,23 +27,23 @@
 /* data type of IP packet's payload */
 enum DATA_TYPE
 {
-  DATA_DV = 0,  //distance-vector packet
-  DATA_CHAT = 1 //chatting packet
+    DATA_DV = 0, //distance-vector packet
+    DATA_CHAT = 1 //chatting packet
 };
 
 /* hub's status */
 enum HUB_STATUS
 {
-  HUB_DOWN = 0,
-  HUB_UP = 1
+    HUB_DOWN = 0,
+    HUB_UP = 1
 };
 
 /* station kind */
 enum STATION_KIND
 {
-  STATION_HUB = 0,   //hub
-  STATION_HOST = 1,  //host
-  STATION_ROUTER = 2 //router
+    STATION_HUB = 0, //hub
+    STATION_HOST = 1, //host
+    STATION_ROUTER = 2 //router
 };
 
 /*--------------------------------------------------------------------*/
@@ -60,102 +60,102 @@ extern in_addr_t IP_BCASTADDR; //IP broadcast address
 
 /*--------------------------------------------------------------------*/
 /* structure of an ethernet pkt */
-typedef struct __ethpkt 
+typedef struct __ethpkt
 {
-  /* destination address */
-  HwAddr dst;
+    /* destination address */
+    HwAddr dst;
 
-  /* source address */
-  HwAddr src;
+    /* source address */
+    HwAddr src;
 
-  /* length of packet */
-  ushort len;
+    /* length of packet */
+    ushort len;
 
-  /* actual payload */
-  char * dat;
-
+    /* actual payload */
+    char* dat;
 } EthPkt;
 
 /* structure of an IP pkt */
 typedef struct __ippkt
 {
-  /* destination address */
-  in_addr_t dst;
+    /* destination address */
+    in_addr_t dst;
 
-  /* source address */
-  in_addr_t src;
+    /* source address */
+    in_addr_t src;
 
-  /* length of packet */
-  ushort len;
+    /* length of packet */
+    ushort len;
 
-  /* type of packet */
-  u_char type;
+    /* type of packet */
+    u_char type;
 
-  /* actual payload */
-  char * dat;
+    /* actual payload */
+    char* dat;
 } IPPkt;
+
 /*--------------------------------------------------------------------*/
 
 /* structure of a DV message */
 typedef struct __dvmsg
 {
-  /* command */
-  ushort cmd;
+    /* command */
+    ushort cmd;
 
-  /* length of msg : its unit is byte and it indicates the length of the address entries */
-  ushort len;
+    /* length of msg : its unit is byte and it indicates the length of the address entries */
+    ushort len;
 
-  /* payload containing the records of (IP network adddress, subnet mask, hop count) */
-  char * dat;
+    /* payload containing the records of (IP network adddress, subnet mask, hop count) */
+    char* dat;
 } DVMsg;
 
 /* structure of DV entry for network information */
 typedef struct __dventry
 {
-  in_addr_t dest; //destination IP network address
-  int mask; //net mask of destination IP network address
-  int hop; //hop count from the router to the destination network
+    in_addr_t dest; //destination IP network address
+    int mask; //net mask of destination IP network address
+    int hop; //hop count from the router to the destination network
 } DVEnt;
 
 /*--------------------------------------------------------------------*/
 /* recv an ether packet */
-extern EthPkt *recvethpkt(int sd);
+extern EthPkt* recvethpkt(int sd);
 
 /* send an ether packet */
-extern int sendethpkt(int sd, EthPkt *ethpkt);
+extern int sendethpkt(int sd, EthPkt* ethpkt);
 
 /* output ether packet contents */
-extern void dumpethpkt(EthPkt *ethpkt);
+extern void dumpethpkt(EthPkt* ethpkt);
 
 /* free up space allocated for ethpkt */
-extern void freeethpkt(EthPkt *ethpkt);
+extern void freeethpkt(EthPkt* ethpkt);
 /*--------------------------------------------------------------------*/
 
 /*--------------------------------------------------------------------*/
 /* recv an IP packet */
-extern IPPkt *recvippkt(int sd);
+extern IPPkt* recvippkt(int sd);
 
 /* send an IP packet */
-extern int sendippkt(int sd, IPPkt *ippkt);
+extern int sendippkt(int sd, IPPkt* ippkt);
 
 /* output IP packet contents */
-extern void dumpippkt(IPPkt *ippkt);
+extern void dumpippkt(IPPkt* ippkt);
 
 /* free up space allocated for ippkt */
-extern void freeippkt(IPPkt *ippkt);
+extern void freeippkt(IPPkt* ippkt);
 /*----------------------------------------------------------------*/
 
 /* convert name to hardware addr */
-extern int nametohwaddr(char *name, HwAddr addr);
+extern int nametohwaddr(char* name, HwAddr addr);
 
 /* return name given hardware addr */
-extern int hwaddrtoname(HwAddr addr, char *name);
+extern int hwaddrtoname(HwAddr addr, char* name);
 
 /* convert string to hardware address */
-extern int strtohwaddr(char *str, HwAddr adr);
+extern int strtohwaddr(char* str, HwAddr adr);
 
 /* convert hardware address to string */
-extern int hwaddrtostr(HwAddr adr, char *str);
+extern int hwaddrtostr(HwAddr adr, char* str);
 
 /* compare two hardware addresses */
 extern int hwaddrcmp(HwAddr adr1, HwAddr adr2);
@@ -183,52 +183,52 @@ extern int hub_status(void);
 extern void set_host_addrinfo(HwAddr myhwaddr, in_addr_t myipaddr, int mynetmask, in_addr_t mygwaddr);
 
 /* register router address info */
-extern void set_router_addrinfo(HwAddr myhwaddr, in_addr_t *myipaddrs, int myipaddrs_num, int *mynetmasks);
+extern void set_router_addrinfo(HwAddr myhwaddr, in_addr_t* myipaddrs, int myipaddrs_num, int* mynetmasks);
 
 /* init mac address configuration table */
-extern int init_mac_table(char *macfile);
+extern int init_mac_table(char* macfile);
 
 /* init default gateway configuration table */
-extern int init_gw_table(char *gwfile);
+extern int init_gw_table(char* gwfile);
 
 /* init IP address configuration table */
-extern int init_ip_table(char *ipfile);
+extern int init_ip_table(char* ipfile);
 
 /* return IP address given name */
-extern int nametoipaddr(char *name, in_addr_t *addr);
+extern int nametoipaddr(char* name, in_addr_t* addr);
 
 /* return subnet mask given name */
-extern int nametonetmask(char *name, int *mask);
+extern int nametonetmask(char* name, int* mask);
 
 /* convert DNS name into IP addresses */
-extern int dns_name_to_ipaddr(char *dnsname, in_addr_t *ipaddr, int *ipaddr_num);
+extern int dns_name_to_ipaddr(char* dnsname, in_addr_t* ipaddr, int* ipaddr_num);
 
 /* get netmasks for IP addresses */
-extern int get_netmasks_for_addrs(in_addr_t *ipaddrs, int ipaddrs_num, int *netmasks);
+extern int get_netmasks_for_addrs(in_addr_t* ipaddrs, int ipaddrs_num, int* netmasks);
 
 /* return default gateway IP address given name */
-extern int nametogwaddr(char *name, in_addr_t host_addr, int host_mask, in_addr_t *addr);
+extern int nametogwaddr(char* name, in_addr_t host_addr, int host_mask, in_addr_t* addr);
 
 /* return name given IP addr */
-extern int ipaddrtoname(in_addr_t addr, char *name);
+extern int ipaddrtoname(in_addr_t addr, char* name);
 
 /* resolve IP address to MAC address */
 extern int arp_ipaddr_to_hwaddr(in_addr_t ipaddr, HwAddr hwaddr);
 
 /* send a message to IP stack */
-extern int sendmessage(int sd, in_addr_t myaddr, in_addr_t dst, ushort len, u_char type, char *dat);
+extern int sendmessage(int sd, in_addr_t myaddr, in_addr_t dst, ushort len, u_char type, char* dat);
 
 /* send an application message */
-extern int send_app_message(int sd, char *dst_name, ushort len, u_char type, char *dat);
+extern int send_app_message(int sd, char* dst_name, ushort len, u_char type, char* dat);
 
 /* recv a message from IP stack */
-extern char *recvmessage(int sd, in_addr_t *src, int *len, u_char *type);
+extern char* recvmessage(int sd, in_addr_t* src, int* len, u_char* type);
 
 /* start a LAN hub */
-extern int initlan(char *lan);
+extern int initlan(char* lan);
 
 /* connect station to a LAN hub */
-extern int hooktolan(char *lan);
+extern int hooktolan(char* lan);
 /*----------------------------------------------------------------*/
 
 #endif
