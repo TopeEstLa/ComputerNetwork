@@ -58,17 +58,6 @@ make clean && make
 ./host <host-name> <lan-name> <default-gateway>
 ```
 
-Example multiple-router test:
-
-```bash
-./hub lan1
-./hub lan2
-./hub lan5
-./router router1 30 lan1 lan2 lan5
-./host mercury lan1 router1
-./host atto lan2 router2
-```
-
 Commands (may change depending on the program):
 
 - `show rt`: display the routing table
